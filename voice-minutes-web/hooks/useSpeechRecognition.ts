@@ -18,8 +18,9 @@ export interface UseSpeechRecognitionResult {
   reset: () => void;
 }
 
-// Safari は webkitSpeechRecognition しかない
-type SpeechRecognitionCtor = typeof SpeechRecognition;
+// SpeechRecognition は TypeScript の標準 DOM lib に必ず含まれるとは限らないため any で扱う
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type SpeechRecognitionCtor = new () => any;
 
 function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   if (typeof window === "undefined") return null;
@@ -35,7 +36,8 @@ export function useSpeechRecognition(lang = "ja-JP"): UseSpeechRecognitionResult
   const [error, setError] = useState<string | null>(null);
   const [isSupported, setIsSupported] = useState(false);
 
-  const recognitionRef = useRef<SpeechRecognition | null>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const recognitionRef = useRef<any>(null);
   /** 録音中フラグ（onend で再起動するかどうかの判断用） */
   const shouldRestartRef = useRef(false);
   /** 確定済みテキストを ref で管理（closure stale 回避） */
@@ -46,7 +48,8 @@ export function useSpeechRecognition(lang = "ja-JP"): UseSpeechRecognitionResult
     setIsSupported(getSpeechRecognitionCtor() !== null);
   }, []);
 
-  const createRecognition = useCallback((): SpeechRecognition | null => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const createRecognition = useCallback((): any => {
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) return null;
 
@@ -56,7 +59,8 @@ export function useSpeechRecognition(lang = "ja-JP"): UseSpeechRecognitionResult
     rec.interimResults = true;   // 途中結果をリアルタイム表示
     rec.maxAlternatives = 1;
 
-    rec.onresult = (event: SpeechRecognitionEvent) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    rec.onresult = (event: any) => {
       let interim = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const result = event.results[i];
@@ -84,7 +88,8 @@ export function useSpeechRecognition(lang = "ja-JP"): UseSpeechRecognitionResult
       }
     };
 
-    rec.onerror = (event: SpeechRecognitionErrorEvent) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    rec.onerror = (event: any) => {
       const code = event.error;
 
       // "no-speech" は無音検知。録音中なら再起動するだけで良い
