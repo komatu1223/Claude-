@@ -1,8 +1,5 @@
 {
   "functions": {
-    "app/api/transcribe/route.ts": {
-      "maxDuration": 300
-    },
     "app/api/generate-minutes/route.ts": {
       "maxDuration": 300
     }

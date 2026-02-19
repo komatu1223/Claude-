@@ -1,12 +1,12 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import AudioUploader from "@/components/AudioUploader";
+import VoiceRecorder from "@/components/VoiceRecorder";
 import ProcessingStatus from "@/components/ProcessingStatus";
 import MinutesViewer from "@/components/MinutesViewer";
-import type { MeetingMinutes, ProcessingState, TranscribeResponse, GenerateMinutesResponse, ApiError } from "@/types";
+import type { MeetingMinutes, ProcessingState, GenerateMinutesResponse, ApiError } from "@/types";
 
-type AppState = "idle" | "processing" | "done" | "error";
+type AppState = "idle" | "generating" | "done" | "error";
 
 async function fetchJSON<T>(url: string, options: RequestInit): Promise<T> {
   const res = await fetch(url, options);
@@ -28,28 +28,22 @@ export default function Home() {
   const [minutes, setMinutes] = useState<MeetingMinutes | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handleFileSelect = useCallback(async (file: File) => {
-    setAppState("processing");
+  // VoiceRecorder から文字起こし完了通知を受け取り、Claude API を呼ぶ
+  const handleTranscriptionComplete = useCallback(async (transcription: string) => {
+    setAppState("generating");
     setErrorMsg(null);
     setMinutes(null);
+    setProcessing({ step: "generating", progress: 20, message: "議事録を生成中..." });
+
+    // 疑似プログレス（APIは非同期で進捗不明のため）
+    const progressTimer = setInterval(() => {
+      setProcessing((prev) => {
+        if (prev.progress >= 85) { clearInterval(progressTimer); return prev; }
+        return { ...prev, progress: prev.progress + 5 };
+      });
+    }, 1200);
 
     try {
-      // Step 1: Upload & transcribe
-      setProcessing({ step: "uploading", progress: 10, message: "ファイルをアップロード中..." });
-
-      const formData = new FormData();
-      formData.append("audio", file);
-
-      setProcessing({ step: "transcribing", progress: 30, message: "Whisper APIで文字起こし中..." });
-
-      const { transcription } = await fetchJSON<TranscribeResponse>("/api/transcribe", {
-        method: "POST",
-        body: formData,
-      });
-
-      setProcessing({ step: "generating", progress: 65, message: "Claude APIで議事録を生成中..." });
-
-      // Step 2: Generate minutes
       const { minutes: generatedMinutes } = await fetchJSON<GenerateMinutesResponse>(
         "/api/generate-minutes",
         {
@@ -59,21 +53,18 @@ export default function Home() {
         }
       );
 
+      clearInterval(progressTimer);
       setProcessing({ step: "done", progress: 100, message: "完了！" });
 
-      // Small delay so user sees 100%
-      await new Promise((r) => setTimeout(r, 500));
+      await new Promise((r) => setTimeout(r, 400));
 
       setMinutes(generatedMinutes);
       setAppState("done");
     } catch (err) {
+      clearInterval(progressTimer);
       const msg = err instanceof Error ? err.message : "不明なエラーが発生しました。";
       setErrorMsg(msg);
-      setProcessing((prev) => ({
-        ...prev,
-        step: "error",
-        message: msg,
-      }));
+      setProcessing({ step: "error", progress: 0, message: msg });
       setAppState("error");
     }
   }, []);
@@ -88,152 +79,97 @@ export default function Home() {
   return (
     <div className="min-h-screen">
       {/* ── Header ── */}
-      <header className="border-b border-white/60 bg-white/70 backdrop-blur-md sticky top-0 z-10">
-        <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
+      <header className="sticky top-0 z-10 border-b border-white/60 bg-white/70 backdrop-blur-md">
+        <div className="mx-auto max-w-3xl px-4 sm:px-6">
           <div className="flex h-14 items-center gap-3">
             <span className="text-2xl">🎙️</span>
-            <span className="font-bold text-gray-900 tracking-tight">ボイスメモ議事録</span>
+            <span className="font-bold tracking-tight text-gray-900">ボイスメモ議事録</span>
             <span className="ml-auto rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-medium text-indigo-700">
-              Whisper + Claude
+              Web Speech API + Claude
             </span>
           </div>
         </div>
       </header>
 
       {/* ── Main ── */}
-      <main className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8 py-10">
+      <main className="mx-auto max-w-3xl px-4 sm:px-6 py-8 pb-20">
+
+        {/* ── Idle: 録音画面 ── */}
         {appState === "idle" && (
           <div className="animate-fade-in">
-            {/* Hero */}
-            <div className="mb-10 text-center">
-              <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 shadow-lg shadow-indigo-200">
-                <span className="text-3xl">📋</span>
+            <div className="mb-8 text-center">
+              <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-red-500 to-rose-600 shadow-lg shadow-red-200">
+                <span className="text-3xl">🎙️</span>
               </div>
-              <h1 className="text-3xl font-bold tracking-tight text-gray-900 sm:text-4xl">
-                音声から議事録を<br className="sm:hidden" />自動生成
+              <h1 className="text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">
+                マイクで録音して議事録を生成
               </h1>
-              <p className="mt-3 text-base text-gray-600 max-w-xl mx-auto leading-relaxed">
-                ボイスメモやm4a/mp3ファイルをアップロードするだけで、
-                <strong> OpenAI Whisper</strong> が文字起こしし、
-                <strong> Claude</strong> が要約・ポイント・アクションアイテムを抽出します。
+              <p className="mt-2 text-sm text-gray-500 max-w-lg mx-auto leading-relaxed">
+                ブラウザの音声認識（Web Speech API）でリアルタイム文字起こしし、
+                Claudeが要約・ポイント・アクションアイテムを抽出します。
+                OpenAI APIキーは不要です。
               </p>
             </div>
 
-            {/* Upload area */}
             <div className="rounded-2xl bg-white/80 backdrop-blur-sm border border-white shadow-xl shadow-gray-200/60 p-6 sm:p-8">
-              <AudioUploader onFileSelect={handleFileSelect} />
-
-              {/* Feature badges */}
-              <div className="mt-6 flex flex-wrap justify-center gap-2">
-                {[
-                  { icon: "🌐", label: "日本語対応" },
-                  { icon: "📁", label: "m4a / mp3 / wav" },
-                  { icon: "⚡️", label: "高速処理" },
-                  { icon: "🔒", label: "APIキーはサーバー側で管理" },
-                ].map((b) => (
-                  <span
-                    key={b.label}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-medium text-gray-600 shadow-sm"
-                  >
-                    <span>{b.icon}</span>
-                    {b.label}
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            {/* How it works */}
-            <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-3">
-              {[
-                {
-                  step: "1",
-                  title: "音声をアップロード",
-                  desc: "ボイスメモやm4a/mp3をドラッグ＆ドロップ、またはクリックして選択",
-                  icon: "⬆️",
-                  color: "from-blue-50 to-indigo-50",
-                },
-                {
-                  step: "2",
-                  title: "Whisperが文字起こし",
-                  desc: "OpenAI Whisper APIが高精度で日本語を文字起こし",
-                  icon: "🎙️",
-                  color: "from-indigo-50 to-violet-50",
-                },
-                {
-                  step: "3",
-                  title: "Claudeが議事録に整形",
-                  desc: "要約・主要ポイント・アクションアイテムを自動抽出",
-                  icon: "🤖",
-                  color: "from-violet-50 to-purple-50",
-                },
-              ].map((item) => (
-                <div
-                  key={item.step}
-                  className={`rounded-xl bg-gradient-to-br ${item.color} border border-white p-5 shadow-sm`}
-                >
-                  <div className="mb-2 flex items-center gap-2">
-                    <span className="text-xl">{item.icon}</span>
-                    <span className="text-xs font-bold text-indigo-600 uppercase tracking-wider">
-                      Step {item.step}
-                    </span>
-                  </div>
-                  <h3 className="font-semibold text-gray-900 mb-1">{item.title}</h3>
-                  <p className="text-sm text-gray-600 leading-relaxed">{item.desc}</p>
-                </div>
-              ))}
+              <VoiceRecorder
+                onComplete={handleTranscriptionComplete}
+                disabled={appState !== "idle"}
+              />
             </div>
           </div>
         )}
 
-        {appState === "processing" && (
-          <div className="rounded-2xl bg-white/80 backdrop-blur-sm border border-white shadow-xl shadow-gray-200/60 p-8 sm:p-10">
+        {/* ── Generating: Claude API 呼び出し中 ── */}
+        {appState === "generating" && (
+          <div className="animate-fade-in rounded-2xl bg-white/80 backdrop-blur-sm border border-white shadow-xl shadow-gray-200/60 p-10">
             <ProcessingStatus state={processing} />
           </div>
         )}
 
+        {/* ── Error ── */}
         {appState === "error" && (
-          <div className="animate-fade-in">
-            <div className="rounded-2xl bg-white/80 border border-red-100 shadow-xl p-8">
-              <div className="flex flex-col items-center gap-4 text-center">
-                <div className="flex h-16 w-16 items-center justify-center rounded-full bg-red-100">
-                  <span className="text-3xl">⚠️</span>
-                </div>
-                <div>
-                  <h2 className="text-xl font-bold text-gray-900">エラーが発生しました</h2>
-                  <p className="mt-2 text-sm text-gray-600 max-w-md mx-auto leading-relaxed">
-                    {errorMsg}
-                  </p>
-                </div>
-                <button
-                  onClick={handleReset}
-                  className="rounded-xl bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 transition-colors"
-                >
-                  もう一度試す
-                </button>
+          <div className="animate-fade-in rounded-2xl bg-white border border-red-100 shadow-xl p-8">
+            <div className="flex flex-col items-center gap-4 text-center">
+              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-red-100">
+                <span className="text-3xl">⚠️</span>
               </div>
+              <div>
+                <h2 className="text-xl font-bold text-gray-900">エラーが発生しました</h2>
+                <p className="mt-2 text-sm text-gray-600 max-w-md leading-relaxed">
+                  {errorMsg}
+                </p>
+              </div>
+              <button
+                onClick={handleReset}
+                className="rounded-xl bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm active:scale-95 transition-transform"
+              >
+                もう一度試す
+              </button>
             </div>
           </div>
         )}
 
+        {/* ── Done: 議事録表示 ── */}
         {appState === "done" && minutes && (
-          <div className="rounded-2xl bg-white/80 backdrop-blur-sm border border-white shadow-xl shadow-gray-200/60 p-6 sm:p-8">
+          <div className="animate-slide-up rounded-2xl bg-white/80 backdrop-blur-sm border border-white shadow-xl shadow-gray-200/60 p-6 sm:p-8">
             <MinutesViewer minutes={minutes} onReset={handleReset} />
           </div>
         )}
       </main>
 
       {/* ── Footer ── */}
-      <footer className="mt-16 border-t border-gray-100 bg-white/50 py-6 text-center text-xs text-gray-400">
-        Powered by{" "}
+      <footer className="border-t border-gray-100 bg-white/50 py-5 text-center text-xs text-gray-400">
+        文字起こし:{" "}
         <a
-          href="https://openai.com/research/whisper"
+          href="https://developer.mozilla.org/ja/docs/Web/API/Web_Speech_API"
           target="_blank"
           rel="noreferrer"
           className="underline hover:text-gray-600"
         >
-          OpenAI Whisper
-        </a>{" "}
-        &{" "}
+          Web Speech API
+        </a>
+        {" "}/ 議事録生成:{" "}
         <a
           href="https://www.anthropic.com"
           target="_blank"

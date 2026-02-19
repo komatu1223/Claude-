@@ -4,10 +4,10 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "ボイスメモ議事録 | Voice Minutes",
   description:
-    "音声ファイルをアップロードするだけで、Whisper + Claude APIが自動で文字起こし・議事録を生成します。",
+    "マイクで録音するだけで、Web Speech API + Claude APIが自動で文字起こし・議事録を生成します。OpenAI APIキー不要。",
   openGraph: {
     title: "ボイスメモ議事録",
-    description: "Whisper + Claude で音声から議事録を自動生成",
+    description: "Web Speech API + Claude でマイク録音から議事録を自動生成",
     type: "website",
   },
 };

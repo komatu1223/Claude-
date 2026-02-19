@@ -12,10 +12,9 @@ export interface MeetingMinutes {
   transcription: string;
 }
 
+// Web Speech API を使うため "uploading" / "transcribing" は不要
 export type ProcessingStep =
   | "idle"
-  | "uploading"
-  | "transcribing"
   | "generating"
   | "done"
   | "error";
@@ -27,14 +26,6 @@ export interface ProcessingState {
 }
 
 // API request/response shapes
-export interface TranscribeRequest {
-  // multipart/form-data: audio file
-}
-
-export interface TranscribeResponse {
-  transcription: string;
-}
-
 export interface GenerateMinutesRequest {
   transcription: string;
 }
